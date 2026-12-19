@@ -45,9 +45,12 @@ jobs:
     - name: Set Environment Variables
       run: |
         echo "Setting up environment variables"
-        echo "OO_PS4_TOOLCHAIN=${{ github.workspace }}/OpenOrbis/PS4Toolchain" >> $GITHUB_ENV
-        echo "POLARSSL_INCLUDE_DIRS=${OO_PS4_TOOLCHAIN}/include" >> $GITHUB_ENV
-        echo "POLARSSL_LIBRARY=${OO_PS4_TOOLCHAIN}/lib/libpolarssl.a" >> $GITHUB_ENV
+
+        TOOLCHAIN="${GITHUB_WORKSPACE}/OpenOrbis/PS4Toolchain"
+
+        echo "OO_PS4_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+        echo "POLARSSL_INCLUDE_DIRS=$TOOLCHAIN/include" >> "$GITHUB_ENV"
+        echo "POLARSSL_LIBRARY=$TOOLCHAIN/lib/libpolarssl.a" >> "$GITHUB_ENV"
 
     - name: Cache LLVM and Clang
       id: cache-llvm
@@ -127,7 +130,12 @@ jobs:
         cd ../../oosdk_libraries/curl-7.64.1
         mkdir -p orbis && cd orbis
         wget https://raw.githubusercontent.com/bucanero/SDL-PS4/ps4/cmake/openorbis.cmake
-        cmake --toolchain openorbis.cmake .. -DCMAKE_USE_POLARSSL=1 -DUSE_UNIX_SOCKETS=0 -DENABLE_THREADED_RESOLVER=0 -DENABLE_IPV6=0
+                cmake --toolchain openorbis.cmake .. \
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+          -DCMAKE_USE_POLARSSL=1 \
+          -DUSE_UNIX_SOCKETS=0 \
+          -DENABLE_THREADED_RESOLVER=0 \
+          -DENABLE_IPV6=0
         make libcurl
         cp lib/libcurl.a "${OO_PS4_TOOLCHAIN}/lib"
         cp -R ../include/curl "${OO_PS4_TOOLCHAIN}/include/"
@@ -192,6 +200,19 @@ jobs:
       run: |
         echo "Checking for DLL in the build folder"
         dir source/Unity-API/bin/Release
+
+
+    - name: Stage DLL for upload
+      shell: pwsh
+      run: |
+        $dll = "source/Unity-API/bin/Release/UnityOrbisBridge.dll"
+
+        if (!(Test-Path $dll)) {
+          Get-ChildItem "source/Unity-API/bin/Release" -Recurse
+          throw "UnityOrbisBridge.dll was not found in the Release output."
+        }
+
+        Copy-Item $dll "source/Unity-API/UnityOrbisBridge.dll" -Force
 
     - name: Upload DLL as Artifact
       uses: actions/upload-artifact@v4
