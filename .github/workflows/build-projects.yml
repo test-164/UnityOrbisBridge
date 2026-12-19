@@ -138,7 +138,7 @@ jobs:
         head -n 1 openorbis.cmake
 
         # Configure libcurl
-        cmake --toolchain openorbis.cmake .. \
+        cmake --toolchain openorbis.cmake .. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_USE_POLARSSL=1 -DUSE_UNIX_SOCKETS=0 -DENABLE_THREADED_RESOLVER=0 -DENABLE_IPV6=0
           -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
           -DCMAKE_USE_POLARSSL=1 \
           -DUSE_UNIX_SOCKETS=0 \
