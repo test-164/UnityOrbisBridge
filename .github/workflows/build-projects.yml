@@ -40,7 +40,7 @@ jobs:
         pkg-config \
         zlib1g-dev \
         libssl-dev \
-        xz-utils \
+        xz-utils
 
     - name: Set Environment Variables
       run: |
@@ -116,11 +116,12 @@ jobs:
       run: |
         echo "Copying build_rules.mk to the toolchain directory..."
         cp ${GITHUB_WORKSPACE}/.github/workflows/build_rules.mk ${OO_PS4_TOOLCHAIN}/
-
+        
     - name: Install oosdk_libraries
       if: steps.cache-toolchain.outputs.cache-hit != 'true'
       run: |
         echo "Installing libraries..."
+
         cd oosdk_libraries/zlib_partial
         make install
 
@@ -128,30 +129,26 @@ jobs:
         make install
 
         cd ../../oosdk_libraries/curl-7.64.1
-        mkdir -p orbis && cd orbis
+        mkdir -p orbis
+        cd orbis
+
         wget https://raw.githubusercontent.com/bucanero/SDL-PS4/ps4/cmake/openorbis.cmake
 
-        # Fix outdated CMake compatibility in the OpenOrbis toolchain
+        # Fix outdated CMake compatibility
         sed -i 's/^cmake_minimum_required(VERSION 3\.0)$/cmake_minimum_required(VERSION 3.5)/' openorbis.cmake
 
-        # Verify the fix
+        # Verify the toolchain file
         head -n 1 openorbis.cmake
 
-        # Configure libcurl
+        # Configure libcurl (keep this on ONE line)
         cmake --toolchain openorbis.cmake .. -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_USE_POLARSSL=1 -DUSE_UNIX_SOCKETS=0 -DENABLE_THREADED_RESOLVER=0 -DENABLE_IPV6=0
-          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-          -DCMAKE_USE_POLARSSL=1 \
-          -DUSE_UNIX_SOCKETS=0 \
-          -DENABLE_THREADED_RESOLVER=0 \
-          -DENABLE_IPV6=0
-          -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-          -DCMAKE_USE_POLARSSL=1 \
-          -DUSE_UNIX_SOCKETS=0 \
-          -DENABLE_THREADED_RESOLVER=0 \
-          -DENABLE_IPV6=0
+
+        # Build and install libcurl
         make libcurl
+
         cp lib/libcurl.a "${OO_PS4_TOOLCHAIN}/lib"
         cp -R ../include/curl "${OO_PS4_TOOLCHAIN}/include/"
+
 
     - name: Install libjbc
       if: steps.cache-toolchain.outputs.cache-hit != 'true'
@@ -174,18 +171,31 @@ jobs:
         path: source/plugin/UnityOrbisBridge.prx
 
   build-dll:
-    runs-on: windows-latest
+    runs-on: windows-2022
     needs: build-prx
 
     steps:
     - name: Checkout Repository
       uses: actions/checkout@v4
 
+
     - name: Check for Visual Studio Build Tools
       id: check-vsbuildtools
+      shell: pwsh
       run: |
-        $vsPath = & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
-        if ($vsPath) { echo "VSBuildToolsFound=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 }
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+
+        $vsPath = $null
+        if (Test-Path $vswhere) {
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -property installationPath
+        }
+
+        if ($vsPath) {
+          "VSBuildToolsFound=true" >> $env:GITHUB_OUTPUT
+        } else {
+          "VSBuildToolsFound=false" >> $env:GITHUB_OUTPUT
+        }
+
 
     - name: Cache Visual Studio Build Tools
       id: cache-vsbuildtools
@@ -203,7 +213,7 @@ jobs:
         Start-Process "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vs_installer.exe" -ArgumentList "modify", "--quiet", "--wait", "--installPath", "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools", "--add", "Microsoft.VisualStudio.Workload.ManagedDesktopBuildTools", "--add", "Microsoft.VisualStudio.Workload.NetCoreBuildTools" -NoNewWindow -Wait
 
     - name: Setup MSBuild
-      uses: microsoft/setup-msbuild@v1.3
+      uses: microsoft/setup-msbuild@v3
 
     - name: Build Solution in Release Configuration
       run: |
@@ -233,13 +243,12 @@ jobs:
         name: UnityOrbisBridge-DLL
         path: source/Unity-API/UnityOrbisBridge.dll
 
+
   upload-artifacts:
     needs: [build-prx, build-dll]
     runs-on: ubuntu-latest
-    steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v4
 
+    steps:
     - name: Download PRX Artifact
       uses: actions/download-artifact@v4
       with:
@@ -252,34 +261,27 @@ jobs:
         name: UnityOrbisBridge-DLL
         path: artifacts
 
-    - name: Ensure Target Directories Exist
+    - name: Organize Build Files
       run: |
+        set -e
+
         mkdir -p source/plugin source/Unity-API
 
-    - name: Move Artifacts to Target Paths
-      run: |
-        mv artifacts/UnityOrbisBridge.prx source/plugin/ || echo "PRX file not found!"
-        mv artifacts/UnityOrbisBridge.dll source/Unity-API/ || echo "DLL file not found!"
-
-    - name: Commit & Push Compiled Binaries
-      run: |
-        git config user.name "GitHub Actions"
-        git config user.email "github-actions@github.com"
-        git add source/plugin/UnityOrbisBridge.prx source/Unity-API/UnityOrbisBridge.dll
-        git commit -m "Final commit for UnityOrbisBridge build artifacts" || echo "No changes to commit"
-        git push origin $GITHUB_REF
+        mv artifacts/UnityOrbisBridge.prx source/plugin/
+        mv artifacts/UnityOrbisBridge.dll source/Unity-API/
 
     - name: Create Archive
       run: |
-        echo "Creating archive for UnityOrbisBridge..."
         mkdir -p UnityOrbisBridge
+
         cp source/plugin/UnityOrbisBridge.prx UnityOrbisBridge/
         cp source/Unity-API/UnityOrbisBridge.dll UnityOrbisBridge/
+
         zip -r UnityOrbisBridge.zip UnityOrbisBridge
-        rm -rf UnityOrbisBridge
 
     - name: Upload Combined Artifact
       uses: actions/upload-artifact@v4
       with:
         name: UnityOrbisBridge
         path: UnityOrbisBridge.zip
+
